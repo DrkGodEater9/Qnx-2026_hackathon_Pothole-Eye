@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pothole Eye · fleet dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    color-scheme: dark;
+    --surface-0: #111111;
+    --surface-1: #191919;
+    --surface-2: #232323;
+    --line: #333333;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --series-1: #338ced;  /* car 0 */
+    --series-2: #e76624;  /* car 1 */
+    --series-3: #00a888;  /* car 2 */
+    --good: #0aac23;
+    --warning: #fbb315;
+    --serious: #f18a59;
+    --critical: #dc3c3d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+         font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .viz-root { padding: 16px 20px 24px; max-width: 1400px; margin: 0 auto; }
+  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--text-secondary); }
+  .pill { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; color: var(--text-secondary); font-size: 12px; }
+  .pill.on { color: var(--text-primary); border-color: var(--good); }
+  .tabs { display: flex; gap: 8px; margin-left: auto; }
+  .tab { background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--line); border-radius: 8px;
+         padding: 6px 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; font: inherit; }
+  .tab[aria-pressed="true"] { border-color: var(--text-secondary); background: var(--surface-2); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .grid { display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-secondary); margin: 0 0 10px; font-weight: 600; }
+  canvas#cam { width: 100%; aspect-ratio: 3 / 2; image-rendering: pixelated; border-radius: 8px; background: #000; display: block; }
+  .alert { margin-top: 12px; border-radius: 10px; padding: 12px 14px; display: flex; align-items: center; gap: 12px;
+           border: 1px solid var(--line); background: var(--surface-2); font-size: 18px; font-weight: 600; }
+  .alert .icon { font-size: 22px; width: 28px; text-align: center; }
+  .alert small { display: block; font-size: 13px; color: var(--text-secondary); font-weight: 400; }
+  .alert.clear { border-color: var(--good); } .alert.clear .icon { color: var(--good); }
+  .alert.notice { border-color: var(--warning); } .alert.notice .icon { color: var(--warning); }
+  .alert.caution { border-color: var(--serious); } .alert.caution .icon { color: var(--serious); }
+  .alert.camera { border-color: var(--serious); } .alert.camera .icon { color: var(--serious); }
+  .alert.danger { border-color: var(--critical); background: #2a1515; } .alert.danger .icon { color: var(--critical); }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+  .tile { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; }
+  .tile .k { color: var(--text-secondary); font-size: 12px; }
+  .tile .v { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tile .v small { font-size: 13px; color: var(--text-secondary); font-weight: 400; }
+  #map, #lat { width: 100%; height: auto; display: block; }
+  .legend svg { display: inline-block; vertical-align: middle; }
+  .street { stroke: #4a4a4a; stroke-width: 14; stroke-linecap: round; fill: none; }
+  .street.best { stroke: #5a5a5a; }
+  .sname { fill: var(--text-secondary); font-size: 12px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--text-secondary); font-size: 12px; margin-top: 8px; align-items: center; }
+  .routes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .route { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; border: 1px solid transparent; }
+  .route.best { border-color: var(--good); }
+  .route .v { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .lat { margin-top: 16px; }
+  #tip { position: fixed; pointer-events: none; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px;
+         padding: 6px 10px; font-size: 12px; display: none; z-index: 10; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--text-secondary); font-weight: 500; }
+  details summary { cursor: pointer; color: var(--text-secondary); margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1>Pothole Eye</h1>
+    <span class="sub">Pothole-spotting AI that shares what it learns with the fleet · running on QNX 8.0</span>
+    <span class="pill" id="conn">no signal</span>
+    <div class="tabs" id="tabs" role="group" aria-label="Car"></div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2 id="camTitle">Camera · car 0</h2>
+      <canvas id="cam" width="576" height="384" aria-label="Car camera with detected potholes highlighted"></canvas>
+      <div class="alert clear" id="alert" role="status" aria-live="polite">
+        <span class="icon" id="alertIcon">✓</span>
+        <div><span id="alertText">Road clear</span><small id="alertSub">no known potholes ahead</small></div>
+      </div>
+      <div class="tiles">
+        <div class="tile"><div class="k">AI per frame</div><div class="v" id="tMs">–<small> ms</small></div></div>
+        <div class="tile"><div class="k">Worst case</div><div class="v" id="tWorst">–<small> ms</small></div></div>
+        <div class="tile"><div class="k">Missed deadlines</div><div class="v" id="tMissed">–</div></div>
+        <div class="tile"><div class="k">Potholes reported</div><div class="v" id="tRep">–</div></div>
+      </div>
+      <div class="lat card" style="padding:10px 12px">
+        <h2 style="margin-bottom:4px">AI latency (ms) vs frame deadline</h2>
+        <svg id="lat" viewBox="0 0 560 140" aria-label="AI latency per frame compared with the deadline"></svg>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Fleet map · learns with every pass</h2>
+      <svg id="map" viewBox="20 20 600 300" aria-label="Street map with learned potholes and cars"></svg>
+      <div class="legend" id="legend"></div>
+      <div class="routes">
+        <div class="route" id="routeA"><div class="k sub">Route A · Carrera 7 + Av. 68</div><div class="v" id="costA">–</div></div>
+        <div class="route" id="routeB"><div class="k sub">Route B · Calle 26 + Carrera 15</div><div class="v" id="costB">–</div></div>
+      </div>
+      <div class="tiles">
+        <div class="tile"><div class="k">Confirmed</div><div class="v" id="mConf">0</div></div>
+        <div class="tile"><div class="k">Possible</div><div class="v" id="mPos">0</div></div>
+        <div class="tile"><div class="k">Map version</div><div class="v" id="mVer">0</div></div>
+        <div class="tile"><div class="k">Active cars</div><div class="v" id="mCars">0</div></div>
+      </div>
+      <details><summary>Show map table (same as <code>cat /dev/potholes</code>)</summary>
+        <table><thead><tr><th>id</th><th>street</th><th>metre</th><th>prob.</th><th>seen</th><th>missed</th><th>cars</th><th>state</th></tr></thead><tbody id="tbl"></tbody></table>
+      </details>
+    </section>
+  </div>
+</div>
+<div id="tip"></div>
+
+<script>
+const CAR_COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)'];
+const CAR_NAMES = ['Car 0 · day', 'Car 1 · night', 'Car 2 · rain'];
+const W = 192, H = 128, SCALE = 3, GRID_Y = [48, 64, 80, 96], COLS = 11;
+// streets as polylines on the map plane (200 m each)
+const STREETS = {
+  0: { name: 'Calle 10',   pts: [[40, 200], [200, 200]] },
+  5: { name: 'Calle 80',   pts: [[200, 40], [200, 200]] },
+  1: { name: 'Carrera 7',  pts: [[200, 200], [400, 110]] },
+  2: { name: 'Avenida 68', pts: [[400, 110], [580, 200]] },
+  3: { name: 'Calle 26',   pts: [[200, 200], [400, 290]] },
+  4: { name: 'Carrera 15', pts: [[400, 290], [580, 200]] },
+};
+let sel = 0, cars = {}, nav = {}, map = { potholes: [], version: 0 }, lastMsg = 0;
+const lat = { 0: [], 1: [], 2: [] };
+
+function along(seg, s, off = 0) {
+  const st = STREETS[seg]; if (!st) return null;
+  const [a, b] = st.pts, t = Math.max(0, Math.min(1, s / 200));
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+  return [a[0] + dx * t - dy / L * off, a[1] + dy * t + dx / L * off];
+}
+
+// ---------- car tabs ----------
+const tabs = document.getElementById('tabs');
+[0, 1, 2].forEach(i => {
+  const b = document.createElement('button'); b.className = 'tab'; b.setAttribute('aria-pressed', i === sel);
+  b.innerHTML = `<span class="dot" style="background:${CAR_COLORS[i]}"></span>${CAR_NAMES[i]}`;
+  b.onclick = () => { sel = i; [...tabs.children].forEach((c, k) => c.setAttribute('aria-pressed', k === i)); drawCam(); drawLat(); drawAlert(); };
+  tabs.appendChild(b);
+});
+document.getElementById('legend').innerHTML =
+  [0, 1, 2].map(i => `<span><span class="dot" style="background:${CAR_COLORS[i]}"></span> ${CAR_NAMES[i]}</span>`).join('') +
+  `<span><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="var(--critical)"/></svg> confirmed pothole</span>` +
+  `<span><svg width="14" height="14"><circle cx="7" cy="7" r="4.5" fill="none" stroke="var(--warning)" stroke-width="2"/></svg> possible</span>`;
+
+// ---------- camera ----------
+const cam = document.getElementById('cam'), ctx = cam.getContext('2d');
+const off = document.createElement('canvas'); off.width = W; off.height = H;
+const octx = off.getContext('2d'), imgData = octx.createImageData(W, H);
+function drawCam() {
+  const f = cars[sel];
+  document.getElementById('camTitle').textContent = `Camera · ${CAR_NAMES[sel]}`;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cam.width, cam.height);
+  if (!f || !f.img) { ctx.fillStyle = '#9c9c9c'; ctx.font = '16px system-ui'; ctx.fillText('waiting for frames…', 20, 40); return; }
+  const raw = atob(f.img);
+  for (let i = 0; i < W * H; i++) { const v = raw.charCodeAt(i), j = i * 4; imgData.data[j] = imgData.data[j + 1] = imgData.data[j + 2] = v; imgData.data[j + 3] = 255; }
+  octx.putImageData(imgData, 0, 0);
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(off, 0, 0, W * SCALE, H * SCALE);
+  // patches where the AI sees a pothole: neighbours are grouped into one labelled box
+  const pos = [];
+  f.prob.forEach((p, k) => { if (p >= 0.7) pos.push({ r: Math.floor(k / COLS), c: k % COLS, p }); });
+  const groups = [];
+  pos.forEach(q => {
+    const g = groups.find(g => g.some(o => Math.abs(o.r - q.r) <= 1 && Math.abs(o.c - q.c) <= 1));
+    g ? g.push(q) : groups.push([q]);
+  });
+  ctx.lineWidth = 2; ctx.font = '600 13px system-ui';
+  groups.forEach(g => {
+    const x0 = Math.min(...g.map(q => q.c * 16 + 4)) * SCALE, x1 = Math.max(...g.map(q => q.c * 16 + 28)) * SCALE;
+    const y0 = Math.min(...g.map(q => GRID_Y[q.r] + 4)) * SCALE, y1 = Math.max(...g.map(q => GRID_Y[q.r] + 28)) * SCALE;
+    ctx.strokeStyle = '#dc3c3d'; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    const label = `pothole ${Math.round(Math.max(...g.map(q => q.p)) * 100)}%`, tw = ctx.measureText(label).width + 8;
+    ctx.fillStyle = 'rgba(25,25,25,.85)'; ctx.fillRect(x0, y0 - 18, tw, 18);
+    ctx.fillStyle = '#efefef'; ctx.fillText(label, x0 + 4, y0 - 5);
+  });
+  ctx.fillStyle = 'rgba(25,25,25,.75)'; ctx.fillRect(8, 8, 230, 24);
+  ctx.fillStyle = '#efefef'; ctx.font = '13px system-ui';
+  ctx.fillText(`${STREETS[f.seg]?.name ?? ''} · ${f.s.toFixed(0)} m · ${(f.v * 3.6).toFixed(0)} km/h`, 14, 25);
+  document.getElementById('tMs').innerHTML = `${f.ms.toFixed(1)}<small> ms</small>`;
+  document.getElementById('tWorst').innerHTML = `${f.worst.toFixed(1)}<small> ms</small>`;
+  document.getElementById('tMissed').textContent = f.missed;
+  document.getElementById('tRep').textContent = f.reports;
+}
+
+// ---------- driver alert ----------
+function drawAlert() {
+  const n = nav[sel], el = document.getElementById('alert'), f = cars[sel];
+  let lvl = n ? n.level : 'clear';
+  const seesNow = f && f.prob && f.prob.some(p => p >= 0.7);
+  if (seesNow && (lvl === 'clear' || lvl === 'notice')) lvl = 'camera';
+  el.className = 'alert ' + lvl;
+  const icons = { clear: '✓', notice: 'ℹ', caution: '⚠', danger: '⛔', camera: '👁' };
+  const titles = { clear: 'Road clear', notice: 'Pothole further ahead', caution: 'Caution: pothole close', danger: 'Pothole now! Slow down', camera: 'Camera sees a new pothole' };
+  document.getElementById('alertIcon').textContent = icons[lvl] || '•';
+  document.getElementById('alertText').textContent = titles[lvl] || lvl;
+  document.getElementById('alertSub').textContent = lvl === 'camera'
+    ? 'the AI is tracking it; once confirmed it is reported to the fleet map'
+    : n && n.n
+    ? `in ${n.next} m · ${Math.round(n.p * 100)}% sure according to the fleet · ${n.n} known on this route`
+    : 'no known potholes ahead';
+}
+
+// ---------- latency ----------
+function drawLat() {
+  const svg = document.getElementById('lat'), d = lat[sel], f = cars[sel];
+  const deadline = 100, top = Math.max(deadline * 1.15, ...d.map(v => v * 1.1), 10);
+  const X = i => 36 + i * (516 / 199), Y = v => 128 - v / top * 116;
+  let g = `<line x1="36" x2="552" y1="${Y(0)}" y2="${Y(0)}" stroke="#333"/>`;
+  [0, 50, 100].forEach(v => { if (v <= top) g += `<text x="30" y="${Y(v) + 4}" text-anchor="end" fill="#9c9c9c" font-size="11">${v}</text>`; });
+  g += `<line x1="36" x2="552" y1="${Y(deadline)}" y2="${Y(deadline)}" stroke="#dc3c3d" stroke-dasharray="4 4" stroke-width="1.5"/>`;
+  g += `<text x="550" y="${Y(deadline) - 5}" text-anchor="end" fill="#efefef" font-size="11">deadline ${deadline} ms</text>`;
+  if (d.length > 1) g += `<polyline fill="none" stroke="${CAR_COLORS[sel]}" stroke-width="2" stroke-linejoin="round" points="${d.map((v, i) => X(i) + ',' + Y(v)).join(' ')}"/>`;
+  g += `<rect id="latHit" x="36" y="8" width="516" height="120" fill="transparent"/>`;
+  svg.innerHTML = g;
+  const hit = svg.querySelector('#latHit'), tip = document.getElementById('tip');
+  hit.onmousemove = e => {
+    const r = svg.getBoundingClientRect(), i = Math.round(((e.clientX - r.left) / r.width * 560 - 36) / (516 / 199));
+    if (i < 0 || i >= d.length) { tip.style.display = 'none'; return; }
+    tip.style.display = 'block'; tip.style.left = e.clientX + 12 + 'px'; tip.style.top = e.clientY + 12 + 'px';
+    tip.textContent = `frame −${d.length - 1 - i}: ${d[i].toFixed(1)} ms (deadline ${deadline} ms)`;
+  };
+  hit.onmouseleave = () => tip.style.display = 'none';
+}
+
+// ---------- map ----------
+function drawMap() {
+  const svg = document.getElementById('map'), anyNav = Object.values(nav)[0];
+  let g = '';
+  for (const [id, st] of Object.entries(STREETS)) {
+    const best = anyNav && ((anyNav.best === 'A' && (id == 1 || id == 2)) || (anyNav.best === 'B' && (id == 3 || id == 4)));
+    g += `<polyline class="street${best ? ' best' : ''}" points="${st.pts.map(p => p.join(',')).join(' ')}"/>`;
+    const m = along(+id, 100, id == 5 ? 34 : -20);
+    g += `<text class="sname" x="${m[0]}" y="${m[1]}" text-anchor="middle">${st.name}</text>`;
+  }
+  g += `<text x="580" y="232" text-anchor="middle" fill="#efefef" font-size="12">Destination</text><circle cx="580" cy="200" r="6" fill="#efefef"/>`;
+  map.potholes.forEach(p => {
+    const pos = along(p.seg, p.s, p.x * 1.6); if (!pos) return;
+    const conf = p.p >= 0.88, r = 3 + p.p * 4;
+    g += conf
+      ? `<circle cx="${pos[0]}" cy="${pos[1]}" r="${r}" fill="#dc3c3d" stroke="#191919" stroke-width="2" data-t="Pothole #${p.id} · ${STREETS[p.seg]?.name} m ${p.s.toFixed(0)} · ${Math.round(p.p * 100)}% · seen ${p.hits}× by ${popcount(p.cars)} car(s)"/>`
+      : `<circle cx="${pos[0]}" cy="${pos[1]}" r="${r}" fill="none" stroke="#fbb315" stroke-width="2" data-t="Possible pothole #${p.id} · ${Math.round(p.p * 100)}% · waiting for another car to confirm"/>`;
+  });
+  for (const [c, f] of Object.entries(cars)) {
+    const pos = along(f.seg, f.s); if (!pos) continue;
+    g += `<g data-t="${CAR_NAMES[c]} · ${STREETS[f.seg]?.name} m ${f.s.toFixed(0)}"><circle cx="${pos[0]}" cy="${pos[1]}" r="9" fill="${CAR_COLORS[c]}" stroke="#191919" stroke-width="2"/>` +
+         `<text x="${pos[0]}" y="${pos[1] + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#111">${c}</text></g>`;
+  }
+  svg.innerHTML = g;
+  const tip = document.getElementById('tip');
+  svg.querySelectorAll('[data-t]').forEach(el => {
+    el.onmousemove = e => { tip.style.display = 'block'; tip.style.left = e.clientX + 12 + 'px'; tip.style.top = e.clientY + 12 + 'px'; tip.textContent = el.dataset.t; };
+    el.onmouseleave = () => tip.style.display = 'none';
+  });
+  const confN = map.potholes.filter(p => p.p >= 0.88).length;
+  document.getElementById('mConf').textContent = confN;
+  document.getElementById('mPos').textContent = map.potholes.length - confN;
+  document.getElementById('mVer').textContent = map.version;
+  document.getElementById('mCars').textContent = Object.keys(cars).length;
+  document.getElementById('tbl').innerHTML = map.potholes.map(p =>
+    `<tr><td>${p.id}</td><td>${STREETS[p.seg]?.name ?? p.seg}</td><td>${p.s.toFixed(0)}</td><td>${Math.round(p.p * 100)}%</td><td>${p.hits}</td><td>${p.misses}</td><td>${popcount(p.cars)}</td><td>${p.p >= 0.88 ? 'confirmed' : 'possible'}</td></tr>`).join('');
+  if (anyNav) {
+    document.getElementById('costA').textContent = `cost ${anyNav.cost_a} m-eq`;
+    document.getElementById('costB').textContent = `cost ${anyNav.cost_b} m-eq`;
+    document.getElementById('routeA').classList.toggle('best', anyNav.best === 'A');
+    document.getElementById('routeB').classList.toggle('best', anyNav.best === 'B');
+  }
+}
+const popcount = n => n.toString(2).split('').filter(b => b === '1').length;
+
+// ---------- telemetry ----------
+let pending = false;
+function schedule() { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; drawCam(); drawAlert(); drawMap(); drawLat(); }); }
+const es = new EventSource('/events');
+es.onmessage = e => {
+  const m = JSON.parse(e.data); lastMsg = Date.now();
+  if (m.type === 'frame') { cars[m.car] = m; (lat[m.car] ||= []).push(m.ms); if (lat[m.car].length > 200) lat[m.car].shift(); }
+  else if (m.type === 'nav') nav[m.car] = m;
+  else if (m.type === 'map') map = m;
+  schedule();
+};
+setInterval(() => {
+  const el = document.getElementById('conn'), live = Date.now() - lastMsg < 2000;
+  el.textContent = live ? '● live' : 'no signal'; el.classList.toggle('on', live);
+}, 500);
+drawCam(); drawMap(); drawLat();
+</script>
+</body>
+</html>
