@@ -4,7 +4,6 @@
 
 **A fleet of cars that learns where the potholes are, with on-device AI running on QNX 8.0.**
 
-[![CI](https://github.com/OWNER/Qnx-2026_hackathon_Pothole-Eye/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/Qnx-2026_hackathon_Pothole-Eye/actions/workflows/ci.yml)
 ![QNX 8.0](https://img.shields.io/badge/QNX-8.0-blue)
 ![C11](https://img.shields.io/badge/C-11-informational)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
@@ -12,6 +11,18 @@
 ![Dashboard](docs/images/dashboard.png)
 
 </div>
+
+## Contents
+
+- [The problem](#the-problem)
+- [The idea](#the-idea)
+- [Highlights](#highlights)
+- [How QNX is used](#how-qnx-is-used)
+- [Repository layout](#repository-layout)
+- [Quick start](#quick-start)
+- [Demo script](#demo-script)
+- [Limitations](#limitations)
+- [License](#license)
 
 ## The problem
 
@@ -29,7 +40,7 @@ All of this runs as separate real-time processes on **QNX 8.0**, using the OS th
 - **Fleet learning.** A pothole is only *confirmed* when a second car sees it too. After one pass of three cars (day, night and rain), **90 %** of confirmed potholes are real, with a mean position error of 0.6 m.
 - **Real QNX, not a wrapper.** Sensors and the map are resource managers (`/dev/camera0`, `/dev/potholes`). Processes talk with `MsgSend` and deferred replies, and frames are paced by kernel timer pulses. The AI runs at `SCHED_FIFO` priority with deadline accounting, and priority inheritance prevents priority inversion.
 - **Live dashboard.** It shows the camera with detections, driver alerts, AI latency against the deadline, and the city map filling up as the fleet learns.
-- **Reproducible.** The simulator, dataset, training, firmware and evaluation are all in the repository, and CI runs unit tests, the CNN parity check and the end-to-end pipeline.
+- **Reproducible.** The simulator, dataset, training, firmware and evaluation are all in the repository, and `make data test` runs the unit tests, the CNN parity check and the end-to-end pipeline.
 
 ## How QNX is used
 
